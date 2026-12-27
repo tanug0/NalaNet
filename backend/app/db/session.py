@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
@@ -6,37 +7,54 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.core.config import settings
 
 
-def _ensure_sqlite_dir(database_url: str) -> None:
-    if database_url.startswith("sqlite:///"):
-        raw_path = database_url.replace("sqlite:///", "", 1)
+database_url = settings.database_url
+
+# Use psycopg 3 for PostgreSQL connections.
+if database_url.startswith("postgresql://"):
+    database_url = database_url.replace(
+        "postgresql://",
+        "postgresql+psycopg://",
+        1,
+    )
+
+
+def _ensure_sqlite_dir(url: str) -> None:
+    if url.startswith("sqlite:///"):
+        raw_path = url.replace("sqlite:///", "", 1)
         if raw_path and raw_path != ":memory:":
             Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
 
 
-_ensure_sqlite_dir(settings.database_url)
+_ensure_sqlite_dir(database_url)
 
 connect_args = (
     {"check_same_thread": False, "timeout": 15}
-    if settings.database_url.startswith("sqlite")
+    if database_url.startswith("sqlite")
     else {}
 )
 
 engine = create_engine(
-    settings.database_url,
+    database_url,
     connect_args=connect_args,
     future=True,
+    pool_pre_ping=True,
 )
 
 
 @event.listens_for(engine, "connect")
 def _set_sqlite_pragma(dbapi_connection, _connection_record) -> None:
-    if settings.database_url.startswith("sqlite"):
+    if database_url.startswith("sqlite"):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON;")
         cursor.close()
 
 
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False,
+    expire_on_commit=False,
+)
 
 
 class Base(DeclarativeBase):
